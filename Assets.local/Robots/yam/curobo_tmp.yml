@@ -1,0 +1,392 @@
+# I2RT YAM - curobo config template, mirroring Assets/Robots/x5/curobo_tmp.yml.
+# ${ASSETS_PATH} is substituted into curobo.yml by utils/update_embodiment_config_path.py
+# (run from the repo root). env/planner_manager/curobo_planner.py reads the generated file.
+robot_cfg:
+  kinematics:
+    urdf_path: ${ASSETS_PATH}/Assets/Robots/yam/yam_robodojo.urdf
+    asset_root_path: ${ASSETS_PATH}/Assets/Robots/yam
+    base_link: base
+    tool_frames:
+    - gripper
+    format_version: 2.0
+    use_global_cumul: true
+    # `base` is deliberately absent.
+    #
+    # CuroboPlanner adds a table slab whose top sits at `table_height` = 0.74 - mount_z,
+    # i.e. 25 mm below the base's mounting face. MORPHIT approximates the flat-bottomed
+    # base plate with a sphere whose bottom lands ~25.6 mm below that face regardless of
+    # sphere density (covering a box with spheres always bulges), so it pierces the slab
+    # by ~0.6 mm. `base` never moves, so that phantom contact is present in *every*
+    # configuration and cuRobo rejected 100% of YAM IK queries - including IK for the
+    # arm's own current pose. Verified by solving the same pose with the table obstacle
+    # removed, which succeeds.
+    #
+    # Excluding a static, table-bolted base is standard in cuRobo robot configs and
+    # costs only base-vs-distal-link self-collision, which the mirrored-visual collision
+    # meshes cannot model faithfully anyway. x5 keeps its base_link purely because its
+    # fit happens to bulge 6.9 mm, inside the 25 mm clearance.
+    collision_link_names: &id001
+    - link1
+    - link2
+    - link3
+    - link4
+    - link5
+    - gripper
+    - tip_left
+    - tip_right
+    mesh_link_names: *id001
+    collision_sphere_buffer: 0.0
+    # Fitted from yam_robodojo.urdf's collision meshes by
+    # scripts/internal/gen_yam_spheres.py; `base` spheres are kept for reference even
+    # though the link is not collision-checked (see collision_link_names above).
+    # Do NOT copy the capsules from the I2RT MuJoCo model: they are expressed in MuJoCo
+    # body frames, which differ from these URDF link frames by a fixed 180 deg wrist
+    # rotation, so planning would succeed while clipping geometry.
+    collision_spheres:
+      base:
+      - center:
+        - -0.0021576788276433945
+        - -0.045044802129268646
+        - 0.00627870811149478
+        radius: 0.031873419880867004
+      - center:
+        - -0.026153594255447388
+        - 0.055266767740249634
+        - 0.005403620656579733
+        radius: 0.01299634762108326
+      - center:
+        - 0.015039745718240738
+        - 0.06341506540775299
+        - 0.006065752822905779
+        radius: 0.019613003358244896
+      - center:
+        - 0.028086015954613686
+        - 0.043854765594005585
+        - 0.002169686835259199
+        radius: 0.008001670241355896
+      - center:
+        - -0.0014034834457561374
+        - 0.002704684156924486
+        - 0.027961138635873795
+        radius: 0.049509208649396896
+      - center:
+        - 0.010527320206165314
+        - 0.09445105493068695
+        - 0.005324877332895994
+        radius: 0.009733648039400578
+      - center:
+        - 0.02106231451034546
+        - -0.08664235472679138
+        - 0.004386977758258581
+        radius: 0.01419201958924532
+      - center:
+        - -0.007794913370162249
+        - -0.09185009449720383
+        - 0.004929849877953529
+        radius: 0.011590709909796715
+      - center:
+        - -0.017266515642404556
+        - 0.0850490853190422
+        - 0.005636527668684721
+        radius: 0.01710067316889763
+      - center:
+        - -0.026214607059955597
+        - -0.08010364323854446
+        - 0.0073434775695204735
+        radius: 0.010636627674102783
+      - center:
+        - 0.031057637184858322
+        - -0.07063554227352142
+        - 0.006094534415751696
+        radius: 0.007432667538523674
+      - center:
+        - 0.030515208840370178
+        - 0.08630771934986115
+        - 0.0039324574172496796
+        radius: 0.00847116019576788
+      gripper:
+      - center:
+        - 0.0011098171817138791
+        - -7.119007204892114e-05
+        - -0.030301697552204132
+        radius: 0.046025149524211884
+      - center:
+        - -0.019337696954607964
+        - -0.04394084960222244
+        - -0.05126446485519409
+        radius: 0.012728674337267876
+      - center:
+        - -0.0227272417396307
+        - 0.04242739826440811
+        - -0.05223482474684715
+        radius: 0.00893678143620491
+      - center:
+        - 0.021155275404453278
+        - -0.04463358223438263
+        - -0.05263132229447365
+        radius: 0.010669286362826824
+      - center:
+        - 0.02228696271777153
+        - 0.04532162472605705
+        - -0.05136718973517418
+        radius: 0.008752545341849327
+      - center:
+        - -0.004751537460833788
+        - 0.04589962959289551
+        - -0.0479009784758091
+        radius: 0.004285375587642193
+      link1:
+      - center:
+        - -1.5432929956205044e-07
+        - -0.00921841710805893
+        - -0.007639274001121521
+        radius: 0.004999999888241291
+      - center:
+        - -0.05514642223715782
+        - 0.039430707693099976
+        - -0.03326920047402382
+        radius: 0.004999999888241291
+      - center:
+        - -0.01544201746582985
+        - -0.03659278154373169
+        - -0.022395014762878418
+        radius: 0.004999999888241291
+      - center:
+        - -0.05541165545582771
+        - -0.04089999943971634
+        - -0.022943144664168358
+        radius: 0.004999999888241291
+      - center:
+        - -0.035583145916461945
+        - -0.04390000179409981
+        - -0.00025910077965818346
+        radius: 0.004999999888241291
+      - center:
+        - -0.049063436686992645
+        - 0.03060000017285347
+        - -0.00842750258743763
+        radius: 0.004999999888241291
+      - center:
+        - -0.02220892161130905
+        - 0.04090000316500664
+        - -0.023008011281490326
+        radius: 0.004999999888241291
+      - center:
+        - -0.009947320446372032
+        - 0.03803478926420212
+        - 0.019000014290213585
+        radius: 0.004999999888241291
+      - center:
+        - -0.011346523649990559
+        - 0.014373590238392353
+        - -0.019799984991550446
+        radius: 0.004999999888241291
+      link2:
+      - center:
+        - -0.00025839771842584014
+        - -0.03431582450866699
+        - 0.00455149170011282
+        radius: 0.04497801512479782
+      - center:
+        - -0.001577413990162313
+        - -0.03151858597993851
+        - 0.05563856288790703
+        radius: 0.034842438995838165
+      - center:
+        - 0.00044142213300801814
+        - -0.03291444480419159
+        - 0.2638097405433655
+        radius: 0.04462336003780365
+      - center:
+        - 8.123415318550542e-05
+        - -0.03324434533715248
+        - 0.22059084475040436
+        radius: 0.03685993328690529
+      - center:
+        - 0.0007322187884710729
+        - -0.03242698684334755
+        - 0.10077561438083649
+        radius: 0.029649702832102776
+      - center:
+        - -0.0009194451849907637
+        - -0.030479874461889267
+        - 0.13951119780540466
+        radius: 0.029642730951309204
+      - center:
+        - 0.0023062664549797773
+        - -0.03306295722723007
+        - 0.17658616602420807
+        radius: 0.030153650790452957
+      link3:
+      - center:
+        - -0.07251472026109695
+        - -0.05990428104996681
+        - -0.26731663942337036
+        radius: 0.003866101149469614
+      - center:
+        - -0.06359029561281204
+        - -0.03349066153168678
+        - -0.13683027029037476
+        radius: 0.03126208484172821
+      - center:
+        - -0.08310887962579727
+        - -0.06714940071105957
+        - -0.02254762127995491
+        radius: 0.023059284314513206
+      - center:
+        - -0.06285867094993591
+        - -0.03069031424820423
+        - -0.056420523673295975
+        radius: 0.0333065390586853
+      - center:
+        - -0.08063012361526489
+        - 0.0006764599238522351
+        - -0.01983184926211834
+        radius: 0.01781734637916088
+      - center:
+        - -0.05802253633737564
+        - -0.032215334475040436
+        - -0.18393440544605255
+        radius: 0.034221451729536057
+      - center:
+        - -0.060044415295124054
+        - -0.0328189954161644
+        - -0.1004057228565216
+        radius: 0.03175843507051468
+      - center:
+        - -0.01814919337630272
+        - -0.031562093645334244
+        - -0.0019682827405631542
+        radius: 0.06094793230295181
+      - center:
+        - 0.022921090945601463
+        - -0.07596432417631149
+        - -0.0013027795357629657
+        radius: 0.006749217864125967
+      - center:
+        - -0.07271583378314972
+        - -0.024295581504702568
+        - -0.16064511239528656
+        radius: 0.014499442651867867
+      - center:
+        - -0.057815466076135635
+        - -0.034781187772750854
+        - -0.23618029057979584
+        radius: 0.04522281885147095
+      link4:
+      - center:
+        - -0.005262582562863827
+        - 0.056379757821559906
+        - -0.030749773606657982
+        radius: 0.03354106843471527
+      - center:
+        - -0.09084007143974304
+        - 0.04820331186056137
+        - -0.03380408138036728
+        radius: 0.0038875737227499485
+      - center:
+        - 0.0010394371347501874
+        - -0.0037866567727178335
+        - -0.01924939826130867
+        radius: 0.032074302434921265
+      - center:
+        - -0.06567386537790298
+        - 0.0338231585919857
+        - -0.06821947544813156
+        radius: 0.044443778693675995
+      - center:
+        - 0.0008539790287613869
+        - 0.07013490796089172
+        - 0.006683561950922012
+        radius: 0.010877001099288464
+      - center:
+        - -0.029345624148845673
+        - 0.017070554196834564
+        - -0.033755023032426834
+        radius: 0.007090963423252106
+      link5:
+      - center:
+        - 0.011507447808980942
+        - -0.00034516144660301507
+        - 0.01142018474638462
+        radius: 0.020246028900146484
+      - center:
+        - 0.03882741928100586
+        - 0.002000526525080204
+        - -0.0010540183866396546
+        radius: 0.03904108703136444
+      tip_left:
+      - center:
+        - 0.00464648799970746
+        - -0.056765761226415634
+        - -0.025007300078868866
+        radius: 0.020861413329839706
+      - center:
+        - 0.002425902057439089
+        - -0.020015278831124306
+        - -0.005974886938929558
+        radius: 0.024326134473085403
+      - center:
+        - 0.024395523592829704
+        - -0.048497386276721954
+        - -0.06566238403320312
+        radius: 0.022363774478435516
+      - center:
+        - 0.04108584672212601
+        - -0.0556979738175869
+        - -0.026304230093955994
+        radius: 0.020582299679517746
+      tip_right:
+      - center:
+        - -0.009511803276836872
+        - 0.05488438159227371
+        - -0.023493198677897453
+        radius: 0.02320391871035099
+      - center:
+        - -0.0006659618811681867
+        - 0.019071906805038452
+        - -0.007081128656864166
+        radius: 0.024003885686397552
+      - center:
+        - -0.02429877035319805
+        - 0.04922327771782875
+        - -0.06525952368974686
+        radius: 0.02119860239326954
+      - center:
+        - -0.04445428028702736
+        - 0.05433555692434311
+        - -0.029767315834760666
+        radius: 0.018798567354679108
+    self_collision_buffer:
+      link1: -0.01
+      link2: -0.01
+      link3: -0.01
+      link4: -0.01
+      link5: -0.01
+      gripper: -0.01
+      tip_left: -0.01
+      tip_right: -0.01
+    self_collision_ignore:
+      link1: [link2]
+      link2: [link1, link3]
+      link3: [link2, link4]
+      link4: [link3, link5]
+      link5: [link4, gripper]
+      gripper: [link5, tip_left, tip_right]
+      tip_left: [gripper, tip_right]
+      tip_right: [gripper, tip_left]
+    cspace:
+      # x5 includes the gripper joints here as well; curobo needs every actuated joint.
+      joint_names: [joint1, joint2, joint3, joint4, joint5, joint6, joint7, joint8]
+      # "home" keyframe from the tuned I2RT MuJoCo model; fingers open at 0.
+      default_joint_position: [0.0, 1.047, 1.047, 0.0, 0.0, 0.0, 0.0, 0.0]
+      cspace_distance_weight: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      null_space_weight:      [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      max_acceleration:  [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+      max_jerk:         [500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 500.0, 500.0]
+      velocity_scale:     [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      acceleration_scale: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      jerk_scale:         [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      position_limit_clip: 0.0
+planner:
+  frame_bias: [0., 0., 0.]

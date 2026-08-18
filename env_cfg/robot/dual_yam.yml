@@ -1,0 +1,23 @@
+# YAM's URDF ships no <collision> geometry, so prepare_yam_urdf.py mirrors the visual
+# meshes. Adjacent gripper links then overlap at rest and PhysX jams joint7/joint8 ~34 mm
+# short of open, so the gripper can never open. Self-collision stays off until real
+# collision meshes are authored (x5 keeps it on because its meshes are authored).
+robots:
+  - {
+    robot_type: arm,
+    robot_name: yam,
+    coupled: False,
+    default_root_pos: [-0.3, -0.45, 0.765],
+    default_root_rot: [0.707, 0, 0, 0.707],
+    grasp_perfect_direction: "top_down_little_right",
+    enabled_self_collisions: False
+  }
+  - {
+    robot_type: arm,
+    robot_name: yam,
+    coupled: False,
+    default_root_pos: [0.3, -0.45, 0.765],
+    default_root_rot: [0.707, 0, 0, 0.707],
+    grasp_perfect_direction: "top_down_little_left",
+    enabled_self_collisions: False
+  }

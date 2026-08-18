@@ -5,8 +5,9 @@
 | Script | Purpose |
 | --- | --- |
 | [robodojo.sh](robodojo.sh) | Main CLI: `doctor`, `eval`, `client`, `smoke`, `benchmark`, `dimensions`, `summarize`, `tasks` |
-| [install.sh](install.sh) | One-time environment setup (conda, Isaac Sim, submodules) |
-| [init_assets.sh](init_assets.sh) | Download robot/object assets |
+| [install.sh](install.sh) | One-time environment setup (uv virtualenv, Isaac Sim, submodules) |
+| [internal/fetch_yam_assets.sh](internal/fetch_yam_assets.sh) | Vendor the I2RT YAM description (see [docs/yam.md](../docs/yam.md)) |
+| [init_assets.sh](init_assets.sh) | Download robot/object assets; overlays `Assets.local/` on top so hand-authored assets are never overwritten |
 | [eval_policy.sh](eval_policy.sh) | Isaac Sim eval client (called by `robodojo.sh client` and XPolicyLab) |
 
 ## Typical eval flow

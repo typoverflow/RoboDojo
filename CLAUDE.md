@@ -21,10 +21,13 @@ env_cfg/                     robot / scene / sim / camera YAML
 src/eval_client/             eval client (main.py, eval_env.py)
 utils/                       paths, save/load, pipeline helpers
 scripts/                     robodojo.sh, install.sh, init_assets.sh, internal/
+.venv/                       uv virtualenv created by scripts/install.sh (not in git)
 docker/                      container eval (see docker/README.md)
 XPolicyLab/                  policy server + deploy (submodule)
 third_party/                 IsaacLab, curobo (submodules)
 Assets/                      robot/object assets (scripts/init_assets.sh; not in git)
+Assets.local/                hand-authored assets overlaid into Assets/ (survive init_assets.sh)
+docs/yam.md                  YAM embodiment setup + verification status
 eval_result/                 runtime eval output
 ```
 

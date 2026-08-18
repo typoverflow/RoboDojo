@@ -17,23 +17,101 @@ HF_REPO_URL="${HF_REPO_URL:-https://huggingface.co/datasets/${HF_REPO_ID}}"
 
 TARGET_DIR="${CURRENT_DIR}/Assets"
 ASSET_CACHE_DIR="${CURRENT_DIR}/.cache/robodojo_assets_repo"
+# Hand-authored assets (e.g. a robot you added yourself) live here and are never
+# touched by the download. Mirror the Assets layout, e.g. Assets.local/Robots/yam/.
+# They are linked into Assets/ on top of the downloaded set, and win on name clashes.
+LOCAL_ASSETS_DIR="${LOCAL_ASSETS_DIR:-${CURRENT_DIR}/Assets.local}"
 REQUIRED_ASSET_SUBDIRS=(Robots Object Material Eval_Layout)
 
-assets_ready() {
-  if [[ ! -d "${TARGET_DIR}" ]]; then
+cache_ready() {
+  if [[ ! -d "${ASSET_CACHE_DIR}/Assets" ]]; then
     return 1
   fi
 
   local subdir
   for subdir in "${REQUIRED_ASSET_SUBDIRS[@]}"; do
-    if [[ ! -d "${TARGET_DIR}/${subdir}" ]]; then
+    if [[ ! -d "${ASSET_CACHE_DIR}/Assets/${subdir}" ]]; then
       return 1
     fi
   done
 }
 
+# Move anything real (not a symlink) out of Assets/ into Assets.local/ so that
+# rebuilding the overlay can never destroy hand-authored content. Categories are
+# Assets/<category>/<item>, so <item> is the unit that gets preserved.
+rescue_local_assets() {
+  [[ -e "${TARGET_DIR}" && ! -L "${TARGET_DIR}" ]] || return 0
+
+  local path rel dest
+  while IFS= read -r -d '' path; do
+    rel="${path#"${TARGET_DIR}"/}"
+    dest="${LOCAL_ASSETS_DIR}/${rel}"
+    if [[ -e "${dest}" ]]; then
+      warn "  Assets.local/${rel} already exists, leaving Assets/${rel} in place."
+      continue
+    fi
+    mkdir -p "$(dirname "${dest}")"
+    mv "${path}" "${dest}"
+    info "  preserved locally-authored Assets/${rel} -> Assets.local/${rel}"
+  done < <(find "${TARGET_DIR}" -mindepth 2 -maxdepth 2 ! -type l -print0 2>/dev/null)
+}
+
+# Refuse to rebuild if any real content still sits under Assets/, so a bug here can
+# never delete user data.
+assert_target_is_disposable() {
+  [[ -e "${TARGET_DIR}" && ! -L "${TARGET_DIR}" ]] || return 0
+  local leftover
+  leftover="$(find "${TARGET_DIR}" -mindepth 2 ! -type l -not -path '*/.*' -print -quit 2>/dev/null || true)"
+  if [[ -n "${leftover}" ]]; then
+    error "Refusing to rebuild '${TARGET_DIR}': real (non-symlink) content at '${leftover}'. Move it to '${LOCAL_ASSETS_DIR}' first."
+  fi
+}
+
+# Assets/ is a tree of symlinks: whole categories point at the cache, unless that
+# category also exists in Assets.local, in which case it is expanded per item.
+build_overlay() {
+  assert_target_is_disposable
+  rm -rf "${TARGET_DIR}"
+  mkdir -p "${TARGET_DIR}"
+
+  local catpath cat sub
+  if [[ -d "${ASSET_CACHE_DIR}/Assets" ]]; then
+    for catpath in "${ASSET_CACHE_DIR}/Assets"/*; do
+      [[ -e "${catpath}" ]] || continue
+      cat="$(basename "${catpath}")"
+      if [[ -d "${LOCAL_ASSETS_DIR}/${cat}" && -d "${catpath}" ]]; then
+        mkdir -p "${TARGET_DIR}/${cat}"
+        for sub in "${catpath}"/*; do
+          [[ -e "${sub}" ]] || continue
+          ln -sfn "${sub}" "${TARGET_DIR}/${cat}/$(basename "${sub}")"
+        done
+      else
+        ln -sfn "${catpath}" "${TARGET_DIR}/${cat}"
+      fi
+    done
+  fi
+
+  if [[ -d "${LOCAL_ASSETS_DIR}" ]]; then
+    for catpath in "${LOCAL_ASSETS_DIR}"/*; do
+      [[ -d "${catpath}" ]] || continue
+      cat="$(basename "${catpath}")"
+      mkdir -p "${TARGET_DIR}/${cat}"
+      for sub in "${catpath}"/*; do
+        [[ -e "${sub}" ]] || continue
+        ln -sfn "${sub}" "${TARGET_DIR}/${cat}/$(basename "${sub}")"
+        info "  overlay: Assets/${cat}/$(basename "${sub}") -> Assets.local/${cat}/$(basename "${sub}")"
+      done
+    done
+  fi
+}
+
 check_download_tools() {
-  if command -v conda >/dev/null 2>&1; then
+  local venv_dir="${ROBODOJO_VENV:-${CURRENT_DIR}/.venv}"
+  if [[ -f "${venv_dir}/bin/activate" ]]; then
+    info "Activating virtualenv '${venv_dir}'..."
+    # shellcheck disable=SC1091
+    source "${venv_dir}/bin/activate"
+  elif command -v conda >/dev/null 2>&1; then
     eval "$(conda shell.bash hook)" 2>/dev/null || true
     if conda env list | grep -q "^RoboDojo "; then
       info "Activating conda environment 'RoboDojo'..."
@@ -65,18 +143,15 @@ archive_asset_cache() {
 download_assets() {
   info "Repo root: ${CURRENT_DIR}"
   info "Assets target: ${TARGET_DIR}"
+  info "Local overlay: ${LOCAL_ASSETS_DIR}"
   info "HF repo: ${HF_REPO_ID} (revision=${HF_REVISION})"
 
-  if assets_ready; then
-    warn "'${TARGET_DIR}' already exists, skipping..."
-    return 0
-  fi
+  # Always run first: never let a download decision put hand-authored assets at risk.
+  rescue_local_assets
 
-  if [[ -d "${TARGET_DIR}" ]]; then
-    local partial_dir="${TARGET_DIR}.partial.$(date +%Y%m%d_%H%M%S)"
-    warn "'${TARGET_DIR}' exists but is incomplete."
-    warn "Moving incomplete directory to '${partial_dir}' before recreating Assets."
-    mv "${TARGET_DIR}" "${partial_dir}"
+  if cache_ready; then
+    warn "Asset cache already complete, skipping download."
+    return 0
   fi
 
   mkdir -p "$(dirname "${ASSET_CACHE_DIR}")"
@@ -104,8 +179,6 @@ download_assets() {
   info "Pulling only Assets/** LFS objects..."
   git -C "${ASSET_CACHE_DIR}" lfs install --local >/dev/null
   git -C "${ASSET_CACHE_DIR}" lfs pull --include="Assets/**" --exclude=""
-
-  ln -s "${ASSET_CACHE_DIR}/Assets" "${TARGET_DIR}"
 }
 
 verify_assets() {
@@ -123,6 +196,10 @@ verify_assets() {
 
 check_download_tools
 download_assets
+build_overlay
 verify_assets
 
 info "Assets directory is ready: ${TARGET_DIR}"
+if [[ -d "${LOCAL_ASSETS_DIR}" ]]; then
+  info "Local assets preserved in: ${LOCAL_ASSETS_DIR}"
+fi

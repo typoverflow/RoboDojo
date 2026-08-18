@@ -5,12 +5,77 @@ export PYTHONNOUSERSITE=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CURRENT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ISAACLAB_RL_FRAMEWORK="${ISAACLAB_RL_FRAMEWORK:-none}"
+
+PYTHON_VERSION="${ROBODOJO_PYTHON_VERSION:-3.11}"
+VENV_DIR="${ROBODOJO_VENV:-$CURRENT_DIR/.venv}"
+VENV_PY="${VENV_DIR}/bin/python"
+UV_BIN=""
+
+# uv resolves from the first index that has a package; pip searches them all. Isaac Sim
+# pulls nvidia-* wheels via --extra-index-url, so without pip's behaviour they resolve
+# from PyPI (or not at all).
+export UV_INDEX_STRATEGY="${UV_INDEX_STRATEGY:-unsafe-best-match}"
+
+# Escape hatch: uv's resolver is stricter than pip's and Isaac Sim ships a heavily
+# pinned dependency graph. Set ROBODOJO_PIP_BACKEND=pip to use the venv's own pip.
+PIP_BACKEND="${ROBODOJO_PIP_BACKEND:-uv}"
+
 # ── Helpers ────────────────────────────────────────────────────────────────────
 info()  { echo -e "\e[1;32m>>> $*\e[0m"; }
 warn()  { echo -e "\e[1;33m>>> $*\e[0m"; }
 error() { echo -e "\e[1;31m[ERROR] $*\e[0m"; exit 1; }
+
+resolve_uv() {
+  if [ -n "$UV_BIN" ] && [ -x "$UV_BIN" ]; then return 0; fi
+  if command -v uv &>/dev/null; then
+    UV_BIN="$(command -v uv)"
+  elif [ -x "$HOME/.local/bin/uv" ]; then
+    UV_BIN="$HOME/.local/bin/uv"
+    export PATH="$HOME/.local/bin:$PATH"
+  else
+    return 1
+  fi
+}
+
+require_venv() {
+  [ -x "$VENV_PY" ] || error "No virtualenv at '${VENV_DIR}'. Run: bash scripts/install.sh --from uv"
+}
+
+activate_venv() {
+  require_venv
+  # shellcheck disable=SC1091
+  source "${VENV_DIR}/bin/activate"
+  hash -r 2>/dev/null || true
+}
+
 pip_install() {
-  python -m pip install "$@"
+  require_venv
+  if [ "$PIP_BACKEND" = "pip" ]; then
+    "$VENV_PY" -m pip install "$@"
+  else
+    resolve_uv || error "uv not found. Run: bash scripts/install.sh --from uv"
+    "$UV_BIN" pip install --python "$VENV_PY" "$@"
+  fi
+}
+
+pip_show() {
+  require_venv
+  if [ "$PIP_BACKEND" = "pip" ]; then
+    "$VENV_PY" -m pip show "$@"
+  else
+    resolve_uv || return 1
+    "$UV_BIN" pip show --python "$VENV_PY" "$@"
+  fi
+}
+
+pip_uninstall() {
+  require_venv
+  if [ "$PIP_BACKEND" = "pip" ]; then
+    "$VENV_PY" -m pip uninstall -y "$@"
+  else
+    resolve_uv || return 1
+    "$UV_BIN" pip uninstall --python "$VENV_PY" "$@"
+  fi
 }
 pip_install_with_isaac_constraints() {
   local constraints
@@ -41,7 +106,7 @@ EOF
   fi
 }
 ensure_torch_cuda_stack() {
-  if ! python -m pip show torchaudio &>/dev/null; then
+  if ! pip_show torchaudio &>/dev/null; then
     warn "    torchaudio missing, installing PyTorch cu128 stack..."
     pip_install torch==2.7.0 torchvision==0.22.0 torchaudio==2.7.0 \
       --index-url https://download.pytorch.org/whl/cu128
@@ -65,7 +130,7 @@ pin_runtime_deps() {
     "virtualenv==20.30.0"
   # virtualenv 21.x pulled this in; virtualenv 20.x doesn't need it and it
   # requires filelock>=3.15.4 (conflicts with isaacsim-core's filelock==3.13.1)
-  python -m pip uninstall -y python-discovery 2>/dev/null || true
+  pip_uninstall python-discovery 2>/dev/null || true
 }
 # ── Step functions ─────────────────────────────────────────────────────────────
 setup_system() {
@@ -85,32 +150,35 @@ setup_system() {
     warn "[0/7] System dependencies already installed, skipping..."
   fi
 }
-setup_conda() {
-  if ! command -v conda &>/dev/null; then
-    info "[1/7] Installing Miniconda..."
-    wget https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -q
-    bash Miniconda3-latest-Linux-x86_64.sh -b -p "$HOME/miniconda3"
-    rm -f Miniconda3-latest-Linux-x86_64.sh
-    "$HOME/miniconda3/bin/conda" init bash
-    eval "$("$HOME/miniconda3/bin/conda" shell.bash hook)"
-    info "    Accepting Anaconda Terms of Service..."
-    "$HOME/miniconda3/bin/conda" tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main
-    "$HOME/miniconda3/bin/conda" tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
+setup_uv() {
+  if ! resolve_uv; then
+    info "[1/7] Installing uv..."
+    if command -v curl &>/dev/null; then
+      curl -LsSf https://astral.sh/uv/install.sh | sh
+    elif command -v wget &>/dev/null; then
+      wget -qO- https://astral.sh/uv/install.sh | sh
+    else
+      error "Neither curl nor wget found; cannot install uv."
+    fi
+    export PATH="$HOME/.local/bin:$PATH"
+    resolve_uv || error "uv installation failed. Install it manually: https://docs.astral.sh/uv/"
   else
-    warn "[1/7] Conda already installed, skipping..."
-    eval "$(conda shell.bash hook)"
-    conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main 2>/dev/null || true
-    conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r 2>/dev/null || true
+    warn "[1/7] uv already installed ($("$UV_BIN" --version)), skipping..."
   fi
-  if ! conda env list | grep -q "^RoboDojo "; then
-    info "    Creating conda environment 'RoboDojo' (Python 3.11)..."
-    conda create -n RoboDojo python=3.11 -y
+
+  if [ ! -x "$VENV_PY" ]; then
+    info "    Creating virtualenv '${VENV_DIR}' (Python ${PYTHON_VERSION})..."
+    # --seed installs pip/setuptools/wheel into the venv. Required: IsaacLab's
+    # isaaclab.sh and curobo's --no-build-isolation build both call pip directly.
+    "$UV_BIN" venv --python "$PYTHON_VERSION" --seed "$VENV_DIR"
   else
-    warn "    Conda environment 'RoboDojo' already exists, skipping..."
+    warn "    Virtualenv '${VENV_DIR}' already exists, skipping..."
   fi
-  info "    Activating environment 'RoboDojo'..."
-  source "$HOME/miniconda3/bin/activate" RoboDojo 2>/dev/null || conda activate RoboDojo
-  [[ "$CONDA_DEFAULT_ENV" == "RoboDojo" ]] || error "Failed to activate conda environment 'RoboDojo'"
+
+  activate_venv
+  [ "$(command -v python)" = "${VENV_DIR}/bin/python" ] \
+    || error "Failed to activate virtualenv at '${VENV_DIR}'"
+  info "    Using $(python --version) at ${VENV_DIR}"
 }
 setup_base_deps() {
   info "[2/7] Installing base pip dependencies..."
@@ -134,7 +202,7 @@ setup_submodules() {
     || error "XPolicyLab init failed. Check repo access."
 }
 setup_isaacsim() {
-  if ! python -m pip show isaacsim 2>/dev/null | grep -q "5.1.0"; then
+  if ! pip_show isaacsim 2>/dev/null | grep -q "5.1.0"; then
     info "[4/7] Installing PyTorch + IsaacSim 5.1..."
     pip_install --upgrade pip
     pip_install "numpy==1.26.0" "typing_extensions==4.12.2" "filelock==3.13.1"
@@ -149,7 +217,7 @@ setup_isaacsim() {
 }
 setup_isaaclab() {
   cd "$CURRENT_DIR" || exit 1
-  if ! python -m pip show isaaclab &>/dev/null; then
+  if ! pip_show isaaclab &>/dev/null; then
     info "[5/7] Installing IsaacLab (rl-framework: ${ISAACLAB_RL_FRAMEWORK})..."
     cd third_party/IsaacLab || error "third_party/IsaacLab not found"
     export OMNI_KIT_ACCEPT_EULA=YES
@@ -166,7 +234,7 @@ setup_isaaclab() {
 setup_curobo() {
   cd "$CURRENT_DIR" || exit 1
   local need_install=1
-  if python -m pip show nvidia-curobo &>/dev/null; then
+  if pip_show nvidia-curobo &>/dev/null; then
     if python - <<'PY' &>/dev/null
 from curobo.batch_motion_planner import BatchMotionPlanner, MotionPlannerCfg
 from curobo.inverse_kinematics import InverseKinematics, InverseKinematicsCfg
@@ -180,7 +248,7 @@ PY
   if [ "$need_install" -eq 1 ]; then
     info "[6/7] Installing CuRobo..."
     cd third_party/curobo || error "third_party/curobo not found"
-    python -m pip uninstall -y nvidia-curobo curobo 2>/dev/null || true
+    pip_uninstall nvidia-curobo curobo 2>/dev/null || true
     pip_install_with_isaac_constraints -e ".[cu12]" --no-build-isolation
     cd "$CURRENT_DIR"
     pin_runtime_deps
@@ -194,13 +262,21 @@ usage() {
   echo "Usage: $0 [-i | --from <step>]"
   echo "  -i, --install          Full install (all steps)"
   echo "  --from <step>          Resume from a specific step:"
-  echo "                           system | conda | base_deps | submodules | isaacsim | isaaclab | curobo"
+  echo "                           system | uv | base_deps | submodules | isaacsim | isaaclab | curobo"
+  echo "                           ('conda' and 'venv' are accepted as aliases for 'uv')"
   echo "  ISAACLAB_RL_FRAMEWORK  IsaacLab RL extras to install (default: none; use all/sb3/skrl/etc. if needed)"
+  echo "  ROBODOJO_VENV          Virtualenv location (default: <repo>/.venv)"
+  echo "  ROBODOJO_PYTHON_VERSION  Python for the venv (default: 3.11)"
+  echo "  ROBODOJO_PIP_BACKEND   'uv' (default) or 'pip' to fall back to the venv's pip"
   echo "  -h, --help             Show this help"
 }
 run_from() {
   local from="$1"
-  local steps=(system conda base_deps submodules isaacsim isaaclab curobo)
+  # 'conda'/'venv' kept as aliases so existing muscle memory and docs keep working.
+  case "$from" in
+    conda|venv) from="uv" ;;
+  esac
+  local steps=(system uv base_deps submodules isaacsim isaaclab curobo)
   local start=0
   local found=0
   for i in "${!steps[@]}"; do
@@ -211,9 +287,10 @@ run_from() {
     fi
   done
   [ "$found" -eq 1 ] || error "Unknown step '$from'. Valid: ${steps[*]}"
-  if [ "$from" != "system" ] && [ "$from" != "conda" ]; then
-    eval "$(conda shell.bash hook)" 2>/dev/null || true
-    source "$HOME/miniconda3/bin/activate" RoboDojo 2>/dev/null || conda activate RoboDojo 2>/dev/null || true
+  # Steps after 'uv' assume the venv is on PATH; 'uv' activates it itself.
+  if [ "$from" != "system" ] && [ "$from" != "uv" ]; then
+    resolve_uv || true
+    activate_venv
   fi
   for i in "${!steps[@]}"; do
     if [ "$i" -ge "$start" ]; then
@@ -228,13 +305,13 @@ case "${1:-}" in
   -i|--install)
     run_from system
     info "Develop environment setup completed."
-    warn "Activate the environment: conda activate RoboDojo"
+    warn "Activate the environment: source ${VENV_DIR}/bin/activate"
     ;;
   --from)
     [ -n "${2:-}" ] || { echo "Error: --from requires a step name"; usage; exit 1; }
     run_from "$2"
     info "Resumed from '$2' — done."
-    warn "Activate the environment: conda activate RoboDojo"
+    warn "Activate the environment: source ${VENV_DIR}/bin/activate"
     ;;
   *)
     usage

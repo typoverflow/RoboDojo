@@ -97,8 +97,11 @@ def process_config(env_cfg, task_name):
     if camera_config != default_camera:
         env_cfg.camera = load_yaml(os.path.join(ENV_CONFIG_PATH, "camera", camera_config + ".yml"))
 
-    default_robot = "dual_x5"
-    robot_config = _task_setting(task_info, common_info, "robot_config", default_robot)
+    # The embodiment baseline is whatever the selected env config (--env-cfg) already loaded
+    # into env_cfg.robot. Only a task-specific override may replace it; common.robot_config
+    # merely mirrors the default env config and must not pull a non-default embodiment back.
+    default_robot = env_cfg["eval_cfg"]["config"]["robot"]
+    robot_config = task_info.get("robot_config", default_robot)
     if robot_config != default_robot:
         env_cfg.robot = load_yaml(os.path.join(ENV_CONFIG_PATH, "robot", robot_config + ".yml"))
 

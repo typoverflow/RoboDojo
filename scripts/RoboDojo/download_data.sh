@@ -83,7 +83,12 @@ resolve_source() {
 }
 
 check_download_tools() {
-  if command -v conda >/dev/null 2>&1; then
+  local venv_dir="${ROBODOJO_VENV:-${CURRENT_DIR}/.venv}"
+  if [[ -f "${venv_dir}/bin/activate" ]]; then
+    info "Activating virtualenv '${venv_dir}'..."
+    # shellcheck disable=SC1091
+    source "${venv_dir}/bin/activate"
+  elif command -v conda >/dev/null 2>&1; then
     eval "$(conda shell.bash hook)" 2>/dev/null || true
     if conda env list | grep -q "^RoboDojo "; then
       info "Activating conda environment 'RoboDojo'..."

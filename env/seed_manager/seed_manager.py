@@ -17,6 +17,11 @@ class SeedManager:
         # config fields used for directory layout
         self.task_name: str = str(self.config["task_name"])
         self.config_name: str = str(self.config["config_name"])
+        # Eval layouts are scene-only (object categories and table poses); they do not
+        # depend on the embodiment. An env_cfg that reuses another one's table and mounts
+        # can point at its layout set with `layout_config_name` instead of duplicating
+        # Assets/Eval_Layout/. Defaults to config_name, so existing configs are unchanged.
+        self.layout_config_name: str = str(self.config.get("layout_config_name") or self.config_name)
 
         self.st_idx: int
         self.ed_idx: int
@@ -30,7 +35,12 @@ class SeedManager:
         abandoned_layout_ids: Iterable[int] | None = None,
     ):
         self.eval_seed = self.config.get("seed", 0)
-        layout_dir = Path(ASSETS_PATH, "Eval_Layout", BENCHMARK, self.config_name, str(self.eval_seed))
+        layout_dir = Path(ASSETS_PATH, "Eval_Layout", BENCHMARK, self.layout_config_name, str(self.eval_seed))
+        if not layout_dir.is_dir():
+            raise FileNotFoundError(
+                f"Eval layout directory not found: {layout_dir}. Run scripts/init_assets.sh, or set "
+                f"`layout_config_name` in env_cfg/{self.config_name}.yml to an env_cfg whose layouts exist."
+            )
         pattern = re.compile(rf"{re.escape(self.task_name)}_\d+\.json")
         matching_files = sorted(
             [p for p in layout_dir.iterdir() if pattern.fullmatch(p.name)],

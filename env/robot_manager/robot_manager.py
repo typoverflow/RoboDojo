@@ -329,10 +329,20 @@ class RobotManager:
         robot,
         trans: Literal["relative", "world"] = "world",
     ):
+        """Solve IK for a target pose expressed in RoboDojo's EE convention.
+
+        ``target_pose`` uses the same frame ``get_delta_endpose`` reports as
+        ``world_ee_state``, i.e. with ``delta_matrix`` already applied, so it is what an
+        ``action_type == "ee"`` action carries. cuRobo solves for the raw ``ee_link``
+        frame, so the delta has to come back off first - otherwise the orientation handed
+        to the solver is rotated by ``delta_matrix`` and IK fails outright for any
+        embodiment whose tool axis is not ``ee_link``'s +x.
+
+        This is a no-op for x5 (``delta_matrix`` is identity) and was previously only
+        applied on the ``trans="relative"`` path, which nothing calls.
+        """
         now_qpos = self.get_joint(robot, env_idx_list=[env_idx])[env_idx]
-        trans_target_pose = deepcopy(target_pose)
-        if trans == "relative":
-            trans_target_pose = self._trans_from_endlink_to_gripper(target_pose, robot)
+        trans_target_pose = self._trans_from_endlink_to_gripper(target_pose, robot)
         planner = self.ik_solver[robot.robot_name]
         robot_pose = deepcopy(robot.entity_origin_pose)
         return planner.solve_ik_to_joint(now_qpos, trans_target_pose, real_robot_pose=robot_pose)
@@ -681,10 +691,15 @@ ROBOT_CLASS_REGISTRY = {
         "module": "x5",
         "classes": ("X5",),
     },
+    "yam": {
+        "module": "yam",
+        "classes": ("YAM",),
+    },
 }
 
 
 ROBOT_CONFIG_REGISTRY = {
     "franka": "franka",
     "x5": "x5",
+    "yam": "yam",
 }

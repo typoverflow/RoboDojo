@@ -1,0 +1,67 @@
+# I2RT YAM - RoboDojo embodiment config.
+# Asset source: https://github.com/i2rt-robotics/i2rt -> i2rt/robot_models/arm/yam/v1
+# Schema mirrors Assets/Robots/x5/robot_config.yml.
+#
+# Uses the D405 variant of the URDF: identical arm and gripper to yam.urdf, plus the
+# wrist-camera links, so cam_wrist can mount on a real `camera` link the way x5 does.
+
+urdf_path: "./yam_robodojo.urdf"
+# srdf_path: ""
+
+# Chain: base -> link1..link5 -> gripper, fingers on prismatic joint7/joint8.
+ee_joints: "joint6"          # last arm joint (x5 uses "joint6" -> "link6"; same convention)
+ee_link: "gripper"
+ee_type: "gripper"
+base_link: "base"
+arm_joints_name: ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
+gripper_joints_name: ['joint7', 'joint8']
+save_gripper_joints_name: ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'joint7', 'joint8']
+
+# joint7 drives tip_left (axis +y), joint8 drives tip_right (axis -y). Both share range
+# [-0.04695, 0] and move together, so joint8 = 1.0 * joint7 + 0.0 (same form as x5).
+#   q =  0.0     -> OPEN   (verified in MuJoCo: tip separation 101.1 mm)
+#   q = -0.04695 -> CLOSED (verified in MuJoCo: tip separation  48.2 mm)
+# sign=1 => normalized action 1.0 maps to gripper_scale[1] (=0.0, open), which is also
+# the reset pose used by set_robot_init_state.
+gripper_move:
+    base: "joint7"
+    sign: 1.0
+    mimic: ["joint8", 1., 0.]
+gripper_scale: [-0.04695, 0.0]
+# Distance from ee_link origin to the grasp point along the tool axis.
+# Fingertip link origins sit at z=-0.05668; the grasp point is at z=-0.1344.
+gripper_bias: 0.1344
+
+# x5's tool axis is +x of link6 with fingers on +-y, and it uses delta_matrix = identity.
+# YAM's tool axis is -z of `gripper`, fingers also on +-y. delta_matrix is applied as
+# `endpose_rot = quat2mat(ee_quat) @ delta_matrix` (robot_manager.py:214), so its columns
+# are the RoboDojo EE axes expressed in the ee_link frame:
+#   col0 (EE +x, tool) = -z  ->  ( 0, 0,-1)
+#   col1 (EE +y, jaws) = +y  ->  ( 0, 1, 0)
+#   col2 = col0 x col1 = +x  ->  ( 1, 0, 0)
+delta_matrix: [[0,0,1],[0,1,0],[-1,0,0]]
+global_trans_matrix: [[1,0,0],[0,-1,0],[0,0,-1]] # for curobo (unused by env/, kept for parity with x5)
+dual_arm: False
+grasp_camera_reference_axis: [1, 0, 0] # in base_link frame
+
+camera:
+  -
+    link: "camera"
+    name: "cam_wrist"
+    # d405 is NOT in camera_manager.REAL_MAP (Gemini_345Lg / third_view / d435 /
+    # large_d435 only), so it raised "Camera type d405 not found in template map"
+    # and every task crashed at camera init. d435 is what x5 uses; the real D405 has
+    # a wider FOV, so add a proper D405 entry to env_cfg/camera/template.py if the
+    # intrinsics need to match hardware.
+    type: d435
+    mesh: pinhole
+    pos: [0, 0, 0]
+    # The D405 URDF's `camera` link IS an optical frame: in the `gripper` frame its
+    # +z is (0.423, 0, -0.906) - down the tool axis (-z) toward the grasp point - its
+    # +x is +y (image right), and its +y is image-down. RoboDojo mounts an Xform whose
+    # -z is the view direction and +y is image-up (USD camera convention), so the
+    # optical->USD conversion is exactly a 180 deg roll about x.
+    #   ori [0,0,0] pointed the camera at (-0.423, 0, +0.906): backwards, up the arm.
+    # x5 needs [0,-80,-90] instead only because its `camera` link is a mesh frame, not
+    # an optical one.
+    ori: [180, 0, 0]

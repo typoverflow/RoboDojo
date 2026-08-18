@@ -1,0 +1,24 @@
+config_name: yam
+
+# dual_yam reuses the dual_x5 mounts and table, so the scene layouts are identical.
+# Without this, SeedManager would look for Assets/Eval_Layout/RoboDojo/yam/<seed>/,
+# which does not exist, and every eval would fail before the first episode.
+layout_config_name: arx_x5
+
+config:
+  sim: sim_config
+  scene: default
+  robot: dual_yam
+  camera: camera_config
+
+observation:
+  collect_freq: 25
+  robot:
+    joint_states: true
+    world_ee_state: true
+  vision:
+    approximate_depth: false
+    depth: false
+    intrinsic_matrix: false
+    extrinsic_matrix: false
+    shape: true

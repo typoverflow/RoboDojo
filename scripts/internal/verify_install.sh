@@ -165,6 +165,39 @@ else
   record "FAIL" "env_cfg references" "missing referenced env_cfg file"
 fi
 
+# Eval layouts are looked up under Assets/Eval_Layout/RoboDojo/<layout_config_name or
+# config_name>/<seed>/. A new embodiment env_cfg gets a new config_name and therefore no
+# layouts of its own, which fails at the first reset rather than at startup - so check it
+# here, where it is cheap.
+if layout_report="$(python3 - <<LAYOUTPY
+from pathlib import Path
+import re
+import sys
+import yaml
+
+root = Path("${ROOT_DIR}")
+env_cfg = "${env_cfg}"
+task_name = "${task_name}"
+cfg = yaml.safe_load((root / "env_cfg" / f"{env_cfg}.yml").read_text()) or {}
+name = cfg.get("layout_config_name") or cfg.get("config_name") or env_cfg
+seed = cfg.get("seed", 0)
+layout_dir = root / "Assets" / "Eval_Layout" / "RoboDojo" / str(name) / str(seed)
+if not layout_dir.is_dir():
+    print(f"missing layout dir {layout_dir}", file=sys.stderr)
+    raise SystemExit(1)
+pattern = re.compile(rf"{re.escape(task_name)}_\d+\.json")
+count = len([p for p in layout_dir.iterdir() if pattern.fullmatch(p.name)])
+if count == 0:
+    print(f"no {task_name}_*.json layouts under {layout_dir}", file=sys.stderr)
+    raise SystemExit(1)
+print(f"{count} {task_name} layouts in Eval_Layout/RoboDojo/{name}/{seed}")
+LAYOUTPY
+)"; then
+  record "PASS" "eval layouts (env_cfg)" "${layout_report}"
+else
+  record "FAIL" "eval layouts (env_cfg)" "no eval layouts for env_cfg=${env_cfg} task=${task_name}"
+fi
+
 if [[ -n "${policy_dir}" && "${skip_policy}" != "true" ]]; then
 if python3 - <<PY; then
 from pathlib import Path
@@ -198,8 +231,22 @@ else
   record "FAIL" "python import" "cannot import env.global_configs"
 fi
 
+VENV_DIR="${ROBODOJO_VENV:-${ROOT_DIR}/.venv}"
+
 if [[ "${skip_conda}" == "true" ]]; then
-  record "WARN" "conda envs" "skipped by --skip-conda"
+  record "WARN" "python envs" "skipped by --skip-conda"
+elif [[ -x "${VENV_DIR}/bin/python" ]]; then
+  # scripts/install.sh provisions a uv virtualenv; conda is only the legacy layout.
+  record "PASS" "sim python env" "uv venv: ${VENV_DIR}"
+  if [[ -z "${policy_env}" ]]; then
+    record "WARN" "policy python env" "skipped; pass --policy-env to validate"
+  elif [[ "${policy_env}" == "uv" || "${policy_env}" == */* ]]; then
+    record "PASS" "policy python env" "${policy_env}"
+  elif command -v conda >/dev/null 2>&1 && conda env list | awk 'NF && $1 !~ /^#/ {print $1}' | grep -qx "${policy_env}"; then
+    record "PASS" "policy python env" "conda: ${policy_env}"
+  else
+    record "FAIL" "policy python env" "${policy_env} not found"
+  fi
 elif command -v conda >/dev/null 2>&1; then
   envs="$(conda env list | awk 'NF && $1 !~ /^#/ {print $1}')"
   if grep -qx "${sim_env}" <<< "${envs}"; then
@@ -217,7 +264,7 @@ elif command -v conda >/dev/null 2>&1; then
     record "FAIL" "policy conda env" "${policy_env} not found"
   fi
 else
-  record "FAIL" "conda" "conda command not found"
+  record "FAIL" "python env" "no uv venv at ${VENV_DIR} and conda not found; run scripts/install.sh"
 fi
 
 if [[ "${skip_isaac}" == "true" ]]; then
